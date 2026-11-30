@@ -1,0 +1,16 @@
+rules_version = '2';
+service cloud.firestore {
+ match /databases/{database}/documents {
+ function signedIn(){return request.auth != null;}
+ function owner(){return signedIn() && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role=='owner';}
+ function staff(){return signedIn() && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role in ['owner','employee'];}
+ match /users/{userId}{allow read: if signedIn() && (request.auth.uid==userId || owner()); allow write: if false;}
+ match /menu/{itemId}{allow read: if true; allow write: if owner();}
+ match /settings/{settingId}{allow read: if true; allow write: if owner();}
+ match /orders/{orderId}{allow read: if staff() || (signedIn() && resource.data.customerId==request.auth.uid); allow write: if false;}
+ match /promotions/{promotionId}{allow read: if true; allow write: if owner();}
+ match /customers/{uid}{allow get: if signedIn() && (request.auth.uid==uid || staff()); allow create: if signedIn() && request.auth.uid==uid && request.resource.data.keys().hasOnly(['name','points']) && request.resource.data.name is string && request.resource.data.name.size()>0 && request.resource.data.name.size()<=80 && request.resource.data.points==0; allow update,delete,list: if false;}
+ match /rewards/{id}{allow read: if true; allow create,update: if owner() && request.resource.data.keys().hasOnly(['name','cost','description','active']) && request.resource.data.name is string && request.resource.data.name.size()>0 && request.resource.data.name.size()<=100 && request.resource.data.cost is int && request.resource.data.cost>0 && request.resource.data.cost<=1000000 && request.resource.data.description is string && request.resource.data.description.size()<=500 && request.resource.data.active is bool; allow delete: if owner();}
+ match /{document=**}{allow read,write: if false;}
+ }
+}
