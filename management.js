@@ -113,7 +113,7 @@ const observer=new MutationObserver(()=>syncWorkspace());observer.observe(docume
 // Sandbox inventory preview, owner only; no writes.
 if(portal==='admin'){
  const cloverPanel=document.createElement('section');cloverPanel.hidden=true;
- cloverPanel.innerHTML='<h2>Clover menu integration</h2><p>Sandbox · Read-only preview · Up to 100 records per collection</p><button type="button" id="cloverPreviewBtn">Test Clover connection</button><p id="cloverStatus" role="status"></p><div id="cloverResults"></div>';
+ cloverPanel.innerHTML='<h2>Clover menu integration</h2><p>Sandbox · Review and import · Up to 100 records per collection</p><button type="button" id="cloverPreviewBtn">Test Clover connection</button><p id="cloverStatus" role="status"></p><div id="cloverResults"></div>';
  business.after(cloverPanel);
  const syncClover=()=>{cloverPanel.hidden=!(user&&role==='owner'&&workspace==='Menu');};
  new MutationObserver(syncClover).observe(document.body,{childList:true,subtree:true});
@@ -132,7 +132,19 @@ if(portal==='admin'){
     const h=document.createElement('h3');h.textContent=label+' ('+d[key].length+')';out.append(h);
     const list=document.createElement('ul');for(const x of d[key]){const li=document.createElement('li');li.textContent=String(x.name??'Unnamed')+(key==='items'&&Number.isSafeInteger(x.price)?' — '+money(x.price):'')+(x.hidden===true?' · Hidden':'')+(x.available===false?' · Unavailable':'');list.append(li);}out.append(list);
    }
-   msg.textContent='Connected successfully. Preview only; no menu changes made.';
+   const plans=[];const blocked=[];
+   for(const x of d.items){
+    const groups=(x.groupIds||[]).map(id=>d.modifierGroups.find(g=>g.id===id));
+    const valid=Array.isArray(x.groupIds)&&Array.isArray(x.categories)&&x.categories.length<=1&&/^[A-Za-z0-9_-]+$/.test(x.id)&&/^[A-Za-z0-9_-]+$/.test(d.merchantId)&&typeof x.name==='string'&&x.name.length>0&&x.name.length<=100&&Number.isSafeInteger(x.price)&&x.price>=0&&x.price<=100000&&(!x.priceType||x.priceType==='FIXED')&&groups.every(g=>g&&typeof g.name==='string'&&g.minRequired===1&&g.maxAllowed===1&&Array.isArray(g.choices)&&g.choices.length>0&&g.choices.every(c=>typeof c.name==='string'&&c.name.length>0&&Number.isSafeInteger(c.price)&&c.price>=0)&&new Set(g.choices.map(c=>c.name)).size===g.choices.length);
+    if(!valid){blocked.push(x.name+' — unsupported or incomplete customization/category data');continue;}
+    const key='clover_'+d.merchantId+'_'+x.id, existing=items.find(i=>i.id===key);
+    if(items.some(i=>i.id!==key&&i.name.trim().toLowerCase()===x.name.trim().toLowerCase())){blocked.push(x.name+' — existing menu name; resolve manually');continue;}
+    plans.push({key,existing,data:{name:x.name,price:x.price,category:x.categories[0]||'Uncategorized',options:groups.map(g=>({name:g.name,choices:g.choices})),cloverItemId:x.id,cloverMerchantId:d.merchantId,available:false}});
+   }
+   const details=document.createElement('pre');details.style.whiteSpace='pre-wrap';details.textContent=d.modifierGroups.map(g=>g.name+': '+(g.choices?.map(c=>c.name+' '+money(c.price)).join(', ')||'Options not returned')).join('\n')+'\n'+plans.map(p=>(p.existing?'Update: ':'New: ')+p.data.name+' — '+money(p.data.price)+' / '+p.data.category+' / '+p.data.options.map(g=>g.name).join(', ')).join('\n')+'\n'+blocked.join('\n');out.append(details);
+   const imp=document.createElement('button');imp.type='button';imp.textContent='Import '+plans.length+' items as unavailable';imp.disabled=!plans.length;out.append(imp);
+   imp.onclick=async()=>{if(auth.currentUser?.uid!==u.uid||role!=='owner'||!confirm('Import reviewed items? Imported items will be unavailable until you enable them.'))return;imp.disabled=true;let count=0;try{for(const p of plans){await runTransaction(db,async tx=>{const ref=doc(db,'menu',p.key),snap=await tx.get(ref);if(snap.exists()){if(snap.data().cloverItemId!==p.data.cloverItemId||snap.data().cloverMerchantId!==p.data.cloverMerchantId)throw Error('Item ID conflict');tx.update(ref,p.data);}else tx.set(ref,{...p.data,description:'',imageUrl:''});});count++;}msg.textContent='Imported '+count+' items. Review and enable them manually.';}catch(e){msg.textContent='Imported '+count+' before stopping: '+e.message+'; preview again before retrying.';}};
+   msg.textContent='Connected successfully. Review before importing. No changes made.';
   }catch(e){if(auth.currentUser?.uid===u.uid){out.replaceChildren();msg.textContent='Error: '+e.message;}}finally{btn.disabled=false;}
  });
 }
