@@ -109,3 +109,30 @@ const heading=document.querySelector('.workspace-heading');if(heading&&heading.t
 const heading=document.createElement('h1');heading.className='workspace-heading';heading.textContent=workspace;document.querySelector('#status').after(heading);
 const observer=new MutationObserver(()=>syncWorkspace());observer.observe(document.body,{childList:true,subtree:true});
 // Avoid observing heading text updates by only writing when it changes.
+
+// Sandbox inventory preview, owner only; no writes.
+if(portal==='admin'){
+ const cloverPanel=document.createElement('section');cloverPanel.hidden=true;
+ cloverPanel.innerHTML='<h2>Clover menu integration</h2><p>Sandbox · Read-only preview · Up to 100 records per collection</p><button type="button" id="cloverPreviewBtn">Test Clover connection</button><p id="cloverStatus" role="status"></p><div id="cloverResults"></div>';
+ business.after(cloverPanel);
+ const syncClover=()=>{cloverPanel.hidden=!(user&&role==='owner'&&workspace==='Menu');};
+ new MutationObserver(syncClover).observe(document.body,{childList:true,subtree:true});
+ navButtons.addEventListener('click',syncClover);
+ onAuthStateChanged(auth,()=>{cloverPanel.hidden=true;$('cloverResults').replaceChildren();$('cloverStatus').textContent='';});
+ $('cloverPreviewBtn').addEventListener('click',async()=>{
+  const u=auth.currentUser;if(!u||role!=='owner')return;
+  const btn=$('cloverPreviewBtn'),out=$('cloverResults'),msg=$('cloverStatus');btn.disabled=true;out.replaceChildren();msg.textContent='Connecting to Clover…';
+  try{
+   const r=await fetch('https://angels-island-coffee.handdavid37.workers.dev/clover/menu-preview',{method:'POST',headers:{Authorization:'Bearer '+await u.getIdToken(),'Content-Type':'application/json'},body:'{}'});
+   const d=await r.json();if(auth.currentUser?.uid!==u.uid||role!=='owner')return;
+   if(!r.ok)throw Error(d.error||'Connection failed ('+r.status+')');
+   if(d.environment!=='sandbox'||d.previewOnly!==true)throw Error('Unexpected response');
+   for(const [key,label] of [['items','Menu items'],['categories','Categories'],['modifierGroups','Modifier groups']]){
+    if(!Array.isArray(d[key]))throw Error('Invalid preview response');
+    const h=document.createElement('h3');h.textContent=label+' ('+d[key].length+')';out.append(h);
+    const list=document.createElement('ul');for(const x of d[key]){const li=document.createElement('li');li.textContent=String(x.name??'Unnamed')+(key==='items'&&Number.isSafeInteger(x.price)?' — '+money(x.price):'')+(x.hidden===true?' · Hidden':'')+(x.available===false?' · Unavailable':'');list.append(li);}out.append(list);
+   }
+   msg.textContent='Connected successfully. Preview only; no menu changes made.';
+  }catch(e){if(auth.currentUser?.uid===u.uid){out.replaceChildren();msg.textContent='Error: '+e.message;}}finally{btn.disabled=false;}
+ });
+}
