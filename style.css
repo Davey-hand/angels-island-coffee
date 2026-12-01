@@ -2,3 +2,5 @@
 
 body[data-portal] nav{display:none}body[data-portal]{padding-bottom:20px}
 .qr{background:white;padding:16px;width:max-content;margin:16px auto;border-radius:14px}.qr img{display:block}.code{overflow-wrap:anywhere;font-size:12px}#reader{max-width:440px;margin:auto}button+button{margin:4px}
+
+[hidden]{display:none!important;}
